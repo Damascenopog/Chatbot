@@ -657,6 +657,49 @@ def trigger_billing_scheduler():
         log_error(f"Falha ao acionar régua de cobrança: {e}")
 
 
+def verify_and_repair_chatwoot(silent=False):
+    """Verifica e corrige automaticamente timeout e rota de webhook no Chatwoot para evitar mensagens não enviadas."""
+    if not silent:
+        log_header("DIAGNÓSTICO E CORREÇÃO DO CHATWOOT")
+    
+    # Verificar se chatwoot-postgres está ativo
+    res = subprocess.run(["docker", "ps", "--filter", "name=chatwoot-postgres", "--format", "{{.Names}}"], capture_output=True, text=True)
+    if "chatwoot-postgres" not in res.stdout:
+        if not silent:
+            log_warn("Container 'chatwoot-postgres' não está ativo no momento.")
+        return False
+        
+    try:
+        sql = """
+        INSERT INTO installation_configs (name, serialized_value, created_at, updated_at, locked)
+        VALUES ('WEBHOOK_TIMEOUT', to_json('--- !ruby/hash:ActiveSupport::HashWithIndifferentAccess' || E'\\n' || 'value: 30' || E'\\n')::jsonb, NOW(), NOW(), false)
+        ON CONFLICT (name) DO UPDATE 
+        SET serialized_value = to_json('--- !ruby/hash:ActiveSupport::HashWithIndifferentAccess' || E'\\n' || 'value: 30' || E'\\n')::jsonb, updated_at = NOW();
+        UPDATE channel_api SET webhook_url = 'http://evolution-api:8080/chatwoot/webhook/chatbot-filmes';
+        """
+        cmd_db = ["docker", "exec", "chatwoot-postgres", "psql", "-U", "chatwoot", "-d", "chatwoot_production", "-c", sql]
+        res_db = subprocess.run(cmd_db, capture_output=True, text=True)
+        
+        # Limpar cache do redis do Chatwoot (db 1)
+        cmd_redis = ["docker", "exec", "chatbot-redis", "redis-cli", "-n", "1", "FLUSHDB"]
+        subprocess.run(cmd_redis, capture_output=True, text=True)
+        
+        if res_db.returncode == 0:
+            if not silent:
+                log_success("Resiliência do Chatwoot verificada e ajustada com sucesso!")
+                print(f"  • {Colors.GREEN}WEBHOOK_TIMEOUT garantido em 30 segundos (evita erro 'Net::ReadTimeout').{Colors.RESET}")
+                print(f"  • {Colors.GREEN}Webhook interno ajustado para 'http://evolution-api:8080' (evita 'Connection refused').{Colors.RESET}")
+            return True
+        else:
+            if not silent:
+                log_error(f"Erro ao configurar Chatwoot: {res_db.stderr}")
+            return False
+    except Exception as e:
+        if not silent:
+            log_error(f"Exceção ao configurar Chatwoot: {e}")
+        return False
+
+
 def interactive_menu(api_key):
     """Exibe um menu de terminal amigável para gerenciamento da automação."""
     while True:
@@ -673,11 +716,12 @@ def interactive_menu(api_key):
         print(f" {Colors.BOLD}[10]{Colors.RESET} 💾 Fazer Backup do CRM (PostgreSQL)")
         print(f" {Colors.BOLD}[11]{Colors.RESET} 🔑 Cadastrar/Editar Credenciais do Cliente (Login/Senha)")
         print(f" {Colors.BOLD}[12]{Colors.RESET} 🔔 Disparar Régua de Cobrança Manualmente (Vencimentos)")
+        print(f" {Colors.BOLD}[13]{Colors.RESET} 🛠️  Diagnosticar e Corrigir Chatwoot (Timeout & Rota Anti-Falha)")
         print(f" {Colors.BOLD}[0]{Colors.RESET}  🚪 Sair (os containers continuarão rodando em background)")
         print(f"{'-' * 65}")
         
         try:
-            choice = input(f"{Colors.CYAN}Escolha uma opção [0-12]: {Colors.RESET}").strip()
+            choice = input(f"{Colors.CYAN}Escolha uma opção [0-13]: {Colors.RESET}").strip()
         except (KeyboardInterrupt, EOFError):
             print("\nEncerrando painel.")
             break
@@ -744,6 +788,10 @@ def interactive_menu(api_key):
         elif choice == "12":
             trigger_billing_scheduler()
             input(f"\n{Colors.DIM}Pressione ENTER para voltar ao menu...{Colors.RESET}")
+
+        elif choice == "13":
+            verify_and_repair_chatwoot(silent=False)
+            input(f"\n{Colors.DIM}Pressione ENTER para voltar ao menu...{Colors.RESET}")
             
         elif choice == "0":
             log_success("Painel encerrado. A automação permanece ativa no Docker!")
@@ -772,9 +820,10 @@ def main():
     start_docker_containers()
     wait_for_services(env_vars)
     
-    # 4. CRM Database & Backup de Segurança
+    # 4. CRM Database, Backup & Resiliência do Chatwoot
     setup_crm_database()
     backup_crm_database()
+    verify_and_repair_chatwoot(silent=True)
     
     # 5. Evolution API & WhatsApp
     setup_evolution_instance(api_key)

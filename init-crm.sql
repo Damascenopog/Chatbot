@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS crm_clientes (
 CREATE INDEX IF NOT EXISTS idx_crm_clientes_telefone ON crm_clientes(telefone);
 CREATE INDEX IF NOT EXISTS idx_crm_clientes_status ON crm_clientes(status);
 CREATE INDEX IF NOT EXISTS idx_crm_clientes_expiracao ON crm_clientes(data_expiracao);
+CREATE INDEX IF NOT EXISTS idx_crm_clientes_ultimo_aviso ON crm_clientes(ultimo_aviso_cobranca);
+CREATE INDEX IF NOT EXISTS idx_crm_clientes_cobranca ON crm_clientes(status, data_expiracao, ultimo_aviso_cobranca);
 
 CREATE TABLE IF NOT EXISTS crm_historico_pedidos (
     id SERIAL PRIMARY KEY,

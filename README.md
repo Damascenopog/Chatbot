@@ -93,7 +93,7 @@ POSTGRES_USER=evolution
 POSTGRES_PASSWORD=use-uma-senha-forte
 POSTGRES_DB=evolution
 
-EVOLUTION_SERVER_URL=http://localhost:8080
+EVOLUTION_SERVER_URL=http://evolution-api:8080
 EVOLUTION_API_KEY=gere-uma-chave-aleatoria
 
 N8N_HOST=localhost
@@ -283,6 +283,7 @@ Ao executar o launcher (`Chatbot-Imporplay.exe`, `python3 iniciar.py` ou `python
   [10] Gerenciar Credenciais de Clientes IPTV
   [11] Disparar Regua de Cobranca Manualmente
   [12] Fazer Backup do Banco de Dados CRM
+  [13] Diagnosticar e Corrigir Integracao Chatwoot
   [0] Sair
 ==================================================
 ```
@@ -291,6 +292,7 @@ Ao executar o launcher (`Chatbot-Imporplay.exe`, `python3 iniciar.py` ou `python
 - **Opção [10]**: Permite cadastrar ou atualizar login, senha e servidor DNS de IPTV para qualquer cliente cadastrado.
 - **Opção [11]**: Executa imediatamente a régua de cobrança via webhook (`/webhook/executar-cobranca`), avaliando clientes com vencimento próximo ou expirado.
 - **Opção [12]**: Gera um backup compactado `.sql` no diretório `backups/`, mantendo um histórico automático dos últimos 10 backups.
+- **Opção [13]**: Diagnostica e corrige automaticamente o Chatwoot (garante `WEBHOOK_TIMEOUT = 30s` e ajusta a rota interna do webhook para `http://evolution-api:8080`, eliminando o erro de mensagens com falha "não enviada").
 
 ## Estrutura principal
 

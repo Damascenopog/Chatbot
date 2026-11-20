@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # Script de Conexão da Evolution API com o Chatwoot
 # ==============================================================================
 
@@ -68,6 +68,19 @@ try {
     Write-Host "✅ Instância conectada com sucesso ao Chatwoot!" -ForegroundColor Green
     Write-Host ""
     Write-Host ($response | ConvertTo-Json -Depth 4)
+    Write-Host ""
+
+    # Ajuste automático de resiliência: Timeout de 30s e Webhook interno
+    Write-Host "🔧 Configurando resiliência anti-timeout no Chatwoot..." -ForegroundColor Cyan
+    docker exec chatwoot-postgres psql -U chatwoot -d chatwoot_production -c "
+        INSERT INTO installation_configs (name, serialized_value, created_at, updated_at, locked)
+        VALUES ('WEBHOOK_TIMEOUT', to_json('--- !ruby/hash:ActiveSupport::HashWithIndifferentAccess' || E'\n' || 'value: 30' || E'\n')::jsonb, NOW(), NOW(), false)
+        ON CONFLICT (name) DO UPDATE 
+        SET serialized_value = to_json('--- !ruby/hash:ActiveSupport::HashWithIndifferentAccess' || E'\n' || 'value: 30' || E'\n')::jsonb, updated_at = NOW();
+        UPDATE channel_api SET webhook_url = 'http://evolution-api:8080/chatwoot/webhook/$InstanceName';
+    " | Out-Null
+    docker exec chatbot-redis redis-cli -n 1 FLUSHDB | Out-Null
+    Write-Host "✅ Timeout ajustado para 30s e rota interna configurada (sem erro de 'mensagem não enviada')!" -ForegroundColor Green
     Write-Host ""
     Write-Host "🎉 Tudo pronto! Acesse http://localhost:3000 para atender seus clientes." -ForegroundColor Green
 } catch {

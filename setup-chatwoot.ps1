@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # Script de Inicialização e Verificação do Chatwoot
 # ==============================================================================
 
@@ -9,8 +9,16 @@ docker compose up -d chatwoot-postgres chatwoot-web chatwoot-worker
 Write-Host "`n⏳ Aguardando os serviços inicializarem..." -ForegroundColor Yellow
 Start-Sleep -Seconds 10
 
-Write-Host "`n📋 Status dos containers:" -ForegroundColor Cyan
 docker compose ps chatwoot-postgres chatwoot-web chatwoot-worker
+
+# Garantir parâmetro de timeout no banco de dados para evitar 'Net::ReadTimeout'
+Write-Host "`n🔧 Pré-configurando WEBHOOK_TIMEOUT = 30s no Chatwoot..." -ForegroundColor Cyan
+docker exec chatwoot-postgres psql -U chatwoot -d chatwoot_production -c "
+    INSERT INTO installation_configs (name, serialized_value, created_at, updated_at, locked)
+    VALUES ('WEBHOOK_TIMEOUT', to_json('--- !ruby/hash:ActiveSupport::HashWithIndifferentAccess' || E'\n' || 'value: 30' || E'\n')::jsonb, NOW(), NOW(), false)
+    ON CONFLICT (name) DO UPDATE 
+    SET serialized_value = to_json('--- !ruby/hash:ActiveSupport::HashWithIndifferentAccess' || E'\n' || 'value: 30' || E'\n')::jsonb, updated_at = NOW();
+" | Out-Null
 
 Write-Host "`n" -NoNewline
 Write-Host "=" * 60 -ForegroundColor DarkGray
