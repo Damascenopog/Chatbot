@@ -1,16 +1,37 @@
-# Chatbot WhatsApp IMPORPLAY
+# Chatbot WhatsApp IMPORPLAY + CRM Integrado
 
-Chatbot de atendimento para WhatsApp usando Evolution API, n8n, PostgreSQL e Redis.
+Chatbot de atendimento, vendas e pós-venda para WhatsApp usando Evolution API, n8n, PostgreSQL e Redis, com CRM de clientes integrado e régua de cobrança automática.
 
-O fluxo oferece:
+### Principais Funcionalidades:
 
-- Menu principal de atendimento.
-- Informações sobre planos.
-- Teste grátis.
-- Suporte técnico.
-- Transferência para atendimento humano.
-- Pausa automática do bot durante o atendimento humano.
-- Finalização do atendimento com a mensagem `finalizar`.
+- **Menu Principal e Vendas**:
+  - Apresentação visual com banner institucional.
+  - Tabela interativa de planos e valores.
+  - Liberação de teste grátis.
+  - Seleção de plano e solicitação de pagamento (PIX/Cartão/Boleto).
+- **CRM Integrado & Máquina de Estados**:
+  - Rastreamento completo do ciclo de vida: `lead`, `ativo`, `expirado`.
+  - Histórico detalhado de pedidos e renovações.
+  - **Menu VIP Personalizado**: Reconhece assinantes ativos exibindo dias restantes de validade.
+  - **Menu de Reativação**: Identifica planos vencidos e oferece renovação rápida em 1 clique.
+- **Auto-Consulta de Credenciais de Acesso**:
+  - Clientes ativos podem consultar login, senha e servidor DNS do app a qualquer momento pelo WhatsApp.
+- **Régua de Cobrança Automática Proativa**:
+  - Agendamento diário automático (cron às 10h) e disparo sob demanda via webhook.
+  - Notificações graduadas: 3 dias antes do vencimento, no dia do vencimento e 1 dia após expiração.
+  - Proteção anti-spam inteligente (impede envios duplicados no mesmo dia).
+- **Humanização & Proteção Anti-Ban**:
+  - Simulação de presença e tempo de digitação humanizado (`composing`) antes dos envios.
+- **Suporte & Atendimento Humano**:
+  - Transferência para atendimento humano com silenciamento automático do robô.
+  - Retomada do bot com a mensagem `Encerrar`.
+  - Integração opcional com Chatwoot multi-atendente.
+- **Backups e Gestão no Terminal**:
+  - Dumps SQL automáticos e rotativos do banco PostgreSQL em `backups/`.
+  - Painel interativo via terminal ou executável Windows (.exe).
+
+> [!NOTE]
+> **Integração com Gateway de Pagamento Financeiro**: A arquitetura de validação financeira em tempo real (Mercado Pago, Asaas, EFI Bank) está detalhada e documentada para implementação futura no documento [`DOC_GATEWAY_PAGAMENTO.md`](file:///home/damasceno/Documentos/projetos/Chatbot/DOC_GATEWAY_PAGAMENTO.md).
 
 ## Pré-requisitos
 
@@ -21,6 +42,26 @@ O fluxo oferece:
   - Evolution API: `8080`
   - n8n: `5678`
   - Chatwoot: `3000`
+
+## 🚀 Inicialização Rápida (Recomendado)
+
+Você pode iniciar tudo de forma 100% automatizada de duas formas:
+
+### Opção 1: No Windows (Arquivo Executável `.exe`)
+Dê um duplo clique no executável gerado na raiz:
+- **`Chatbot-Imporplay.exe`**
+
+*(Se desejar recompilar o executável no Windows a qualquer momento, execute o script [`compilar_exe.bat`](file:///home/damasceno/Documentos/projetos/Chatbot/compilar_exe.bat))*.
+
+### Opção 2: Via Python (Linux, Windows ou macOS)
+```bash
+python3 iniciar.py
+```
+*(ou `python3 start.py`)*
+
+Ambos realizam a verificação de dependências, configuram o `.env`, sobem o Docker, configuram a Evolution API, ativam o n8n e abrem o menu de controle.
+
+---
 
 ## 1. Clonar o projeto
 
@@ -183,15 +224,15 @@ A Evolution API criará automaticamente a caixa de entrada no Chatwoot e sincron
 
 ## Atendimento humano
 
-Quando o cliente escolher `4`, o bot registra o contato em atendimento humano e deixa de responder às mensagens desse contato.
+Quando o cliente escolher `5`, o bot registra o contato em atendimento humano e deixa de responder às mensagens desse contato. O menu permanece pausado durante toda a conversa.
 
 O atendimento pode ser encerrado pelo cliente ou pelo atendente enviando exatamente:
 
 ```text
-finalizar
+Encerrar
 ```
 
-Depois disso, o workflow envia uma confirmação, agradece a preferência e volta a processar novas mensagens do contato.
+Depois disso, o workflow envia uma confirmação, agradece a preferência e volta a processar novas mensagens do contato. A mensagem `finalizar` também continua aceita para compatibilidade.
 
 ## Comandos úteis
 
@@ -222,12 +263,47 @@ docker compose down -v
 
 Use o último comando somente se quiser recriar o banco, a sessão do WhatsApp e os dados do n8n.
 
+## Painel de Controle e Menu Interativo
+
+Ao executar o launcher (`Chatbot-Imporplay.exe`, `python3 iniciar.py` ou `python3 start.py`), você tem acesso ao menu com 12 opções administrativas:
+
+```text
+==================================================
+        PAINEL DE CONTROLE - CHATBOT IMPORPLAY
+==================================================
+  [1] Ver Status de Todos os Servicos
+  [2] Iniciar Todos os Servicos (Docker Up)
+  [3] Parar Todos os Servicos (Docker Down)
+  [4] Reiniciar Todos os Servicos
+  [5] Conectar WhatsApp (Exibir QR Code)
+  [6] Desconectar / Deletar Sessao WhatsApp
+  [7] Enviar Mensagem de Teste no WhatsApp
+  [8] Testar Webhook do n8n
+  [9] Consultar Clientes no CRM (PostgreSQL)
+  [10] Gerenciar Credenciais de Clientes IPTV
+  [11] Disparar Regua de Cobranca Manualmente
+  [12] Fazer Backup do Banco de Dados CRM
+  [0] Sair
+==================================================
+```
+
+- **Opção [9]**: Exibe tabela detalhada de clientes no CRM (telefone, plano, status, validade em dias, total de compras).
+- **Opção [10]**: Permite cadastrar ou atualizar login, senha e servidor DNS de IPTV para qualquer cliente cadastrado.
+- **Opção [11]**: Executa imediatamente a régua de cobrança via webhook (`/webhook/executar-cobranca`), avaliando clientes com vencimento próximo ou expirado.
+- **Opção [12]**: Gera um backup compactado `.sql` no diretório `backups/`, mantendo um histórico automático dos últimos 10 backups.
+
 ## Estrutura principal
 
 | Arquivo | Finalidade |
 |---|---|
 | `docker-compose.yml` | Define Evolution API, n8n, PostgreSQL e Redis |
-| `n8n-workflow-chatbot.json` | Workflow importável no n8n |
+| `n8n-workflow-chatbot.json` | Workflow importável no n8n (25 nós, CRM atômico, Anti-Ban e Régua) |
+| `Chatbot-Imporplay.exe` | Executável Windows (x64) com launcher automatizado e painel interativo |
+| `iniciar.py` / `start.py` | Scripts Python de inicialização, configuração e painel administrativo |
+| `init-crm.sql` | Esquema DDL do PostgreSQL para as tabelas `crm_clientes` e `crm_historico_pedidos` |
+| `DOC_GATEWAY_PAGAMENTO.md` | Especificação completa e roadmap para integração de Gateway de Pagamento real |
+| `test-e2e.js` | Suíte de testes ponta a ponta simulando todos os 8 passos do ciclo do cliente |
+| `compilar_exe.bat` | Script Batch para compilar o executável Windows via PyInstaller |
 | `.env.example` | Modelo das variáveis de ambiente |
 | `setup-evolution.ps1` | Cria/configura a instância e o webhook |
 | `setup-chatwoot.ps1` | Inicia os serviços do Chatwoot |
@@ -240,4 +316,4 @@ Use o último comando somente se quiser recriar o banco, a sessão do WhatsApp e
 - Troque todas as chaves e senhas antes de usar em produção.
 - Não versione `.env`, tokens, QR Codes ou dados de sessão.
 - Não exponha as portas `8080` e `5678` publicamente sem autenticação e proxy seguro.
-- Faça backup dos volumes Docker antes de atualizações.
+- Faça backup dos volumes Docker antes de atualizações (ou use a opção `[12]` do painel).

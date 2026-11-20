@@ -14,3 +14,13 @@ node_modules/
 *.jpeg
 !assets/
 !assets/*.jpeg
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+env/
+build/
+dist/
+*.spec
+backups/

@@ -1,5 +1,5 @@
 {
-  "id": "j6a6uBIqv9S8InNp",
+  "id": "W1KpfJGBAly3D8pZ",
   "name": "Chatbot WhatsApp - Venda App de Filmes",
   "active": true,
   "nodes": [
@@ -17,35 +17,88 @@
       "typeVersion": 2,
       "webhookId": "whatsapp-webhook",
       "position": [
-        200,
+        100,
         300
       ]
     },
     {
       "parameters": {
-        "jsCode": "const item = $input.first().json;\nconst data = item.body?.data || item.data || {};\nconst key = data.key || {};\nconst remoteJid = key.remoteJid || '';\nconst telefone = remoteJid.replace(/@.*$/, '');\nconst rawMsg = data.message?.conversation \n  || data.message?.extendedTextMessage?.text \n  || '';\nconst cleanMsg = rawMsg.trim().toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');\nconst staticData = $getWorkflowStaticData('global');\nconst attendedContacts = staticData.attendedContacts || {};\nconst menuBannerSent = staticData.menuBannerSent || {};\nconst purchaseStates = staticData.purchaseStates || {};\n\nif (!remoteJid) { return []; }\n\nif (cleanMsg === 'finalizar') {\n  delete attendedContacts[remoteJid];\n  delete menuBannerSent[telefone];\n  delete purchaseStates[remoteJid];\n  staticData.attendedContacts = attendedContacts;\n  staticData.menuBannerSent = menuBannerSent;\n  staticData.purchaseStates = purchaseStates;\n  return [{ json: { telefone, nomeCliente: data.pushName || 'Cliente', mensagemRecebida: rawMsg, routeIndex: 5 } }];\n}\n\nif (attendedContacts[remoteJid] || key.fromMe === true) { return []; }\nif (remoteJid.includes('@g.us') || remoteJid.includes('status@broadcast')) { return []; }\n\nif (cleanMsg === 'menu') {\n  delete purchaseStates[remoteJid];\n  staticData.purchaseStates = purchaseStates;\n}\n\nconst currentPurchase = purchaseStates[remoteJid];\nlet routeIndex = 6;\nlet planoSelecionado = '';\nlet formaPagamento = '';\n\nif (currentPurchase?.stage === 'awaiting_plan') {\n  const plans = { '1': 'Plano Diário (24h) - R$ 2,00', '2': 'Plano 14 Dias - R$ 15,00', '3': 'Plano Solteiro (Mensal) - R$ 25,00', '4': 'Plano Família (Mensal) - R$ 30,00' };\n  planoSelecionado = plans[cleanMsg] || \"\";\n  if (planoSelecionado) {\n    purchaseStates[remoteJid] = { stage: 'awaiting_payment', plan: planoSelecionado };\n    staticData.purchaseStates = purchaseStates;\n    routeIndex = 7;\n  } else { routeIndex = 10; }\n} else if (currentPurchase?.stage === 'awaiting_payment') {\n  const payments = { '1': 'PIX', 'pix': 'PIX', '2': 'Cartão', 'cartao': 'Cartão', '3': 'Boleto', 'boleto': 'Boleto' };\n  formaPagamento = payments[cleanMsg] || \"\";\n  if (formaPagamento) {\n    planoSelecionado = currentPurchase.plan;\n    delete purchaseStates[remoteJid];\n    attendedContacts[remoteJid] = true;\n    staticData.purchaseStates = purchaseStates;\n    staticData.attendedContacts = attendedContacts;\n    routeIndex = 8;\n  } else { routeIndex = 9; }\n} else if (cleanMsg === '1' || cleanMsg.includes('plano') || cleanMsg.includes('preco')) {\n  purchaseStates[remoteJid] = { stage: 'awaiting_plan' };\n  staticData.purchaseStates = purchaseStates;\n  routeIndex = 0;\n} else if (cleanMsg === '3' || cleanMsg.includes('suporte') || cleanMsg.includes('ajuda') || cleanMsg.includes('defeito') || cleanMsg.includes('instala')) {\n  routeIndex = 1;\n} else if (cleanMsg === '2' || cleanMsg.includes('teste') || cleanMsg.includes('gratis')) {\n  routeIndex = 2;\n} else if (cleanMsg === '5' || cleanMsg.includes('atendente') || cleanMsg.includes('humano') || cleanMsg.includes('falar')) {\n  routeIndex = 3;\n}\n\nif (routeIndex === 6 && !menuBannerSent[telefone]) {\n  menuBannerSent[telefone] = true;\n  staticData.menuBannerSent = menuBannerSent;\n  routeIndex = 4;\n}\n\nreturn [{\n  json: {\n    telefone,\n    nomeCliente: data.pushName || 'Cliente',\n    mensagemRecebida: rawMsg,\n    routeIndex: routeIndex,\n    planoSelecionado: planoSelecionado,\n    formaPagamento: formaPagamento\n  }\n}];"
+        "jsCode": "const item = $input.first().json;\nconst data = item.body?.data || item.data || {};\nconst key = data.key || {};\nconst remoteJid = key.remoteJid || '';\nconst telefone = remoteJid.replace(/@.*$/, '');\nconst rawMsg = data.message?.conversation \n  || data.message?.extendedTextMessage?.text \n  || '';\nconst cleanMsg = rawMsg.trim().toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');\n\nif (!remoteJid || key.fromMe === true || remoteJid.includes('@g.us') || remoteJid.includes('status@broadcast')) {\n  return [];\n}\n\nreturn [{\n  json: {\n    telefone,\n    remoteJid,\n    nomeCliente: data.pushName || 'Cliente',\n    rawMsg,\n    cleanMsg\n  }\n}];"
+      },
+      "id": "code-extract",
+      "name": "Extrair e Validar Mensagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO crm_clientes (telefone, remote_jid, nome, status)\nVALUES ('{{ $json.telefone }}', '{{ $json.remoteJid }}', '{{ $json.nomeCliente.replace(/'/g, \"''\") }}', 'lead')\nON CONFLICT (telefone) \nDO UPDATE SET \n  nome = EXCLUDED.nome,\n  updated_at = NOW()\nRETURNING \n  id,\n  telefone,\n  nome,\n  status,\n  plano_atual,\n  data_inicio,\n  data_expiracao,\n  forma_pagamento,\n  total_compras,\n  etapa_conversa,\n  plano_pendente,\n  dias_pendentes,\n  em_atendimento,\n  banner_enviado,\n  login_app,\n  senha_app,\n  servidor_dns,\n  CASE \n    WHEN data_expiracao IS NOT NULL AND data_expiracao >= NOW() THEN 'ativo'\n    WHEN data_expiracao IS NOT NULL AND data_expiracao < NOW() THEN 'expirado'\n    ELSE 'lead'\n  END AS status_real,\n  CASE \n    WHEN data_expiracao IS NOT NULL AND data_expiracao >= NOW() \n    THEN CEIL(EXTRACT(EPOCH FROM (data_expiracao - NOW())) / 86400)::INT\n    ELSE 0\n  END AS dias_restantes;"
+      },
+      "id": "crm-lookup",
+      "name": "Consultar ou Criar no CRM",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        460,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "Q5qz8vlbxgg6AscX",
+          "name": "Postgres CRM"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const crmData = $input.first().json;\nconst msgData = $('Extrair e Validar Mensagem').first().json;\nconst telefone = crmData.telefone;\nconst remoteJid = msgData.remoteJid;\nconst nomeCliente = crmData.nome || msgData.nomeCliente || 'Cliente';\nconst rawMsg = msgData.rawMsg;\nconst cleanMsg = msgData.cleanMsg;\nconst statusReal = crmData.status_real || 'lead';\nconst planoAtual = crmData.plano_atual || '';\nconst diasRestantes = crmData.dias_restantes || 0;\nconst dataExpiracao = crmData.data_expiracao ? new Date(crmData.data_expiracao).toLocaleDateString('pt-BR') : '';\n\nconst loginApp = crmData.login_app || '';\nconst senhaApp = crmData.senha_app || '';\nconst servidorDns = crmData.servidor_dns || '';\n\nlet etapaConversa = crmData.etapa_conversa || 'menu';\nlet planoPendente = crmData.plano_pendente || '';\nlet diasPendentes = crmData.dias_pendentes || 0;\nlet emAtendimento = crmData.em_atendimento === true || crmData.em_atendimento === 'true' || crmData.em_atendimento === 't';\nlet bannerEnviado = crmData.banner_enviado === true || crmData.banner_enviado === 'true' || crmData.banner_enviado === 't';\n\nlet routeIndex = 6;\nlet planoSelecionado = '';\nlet formaPagamento = '';\nlet diasPlano = 30;\n\n// 1. Comando de encerramento\nif (cleanMsg === 'encerrar' || cleanMsg === 'finalizar') {\n  return [{\n    json: {\n      telefone,\n      nomeCliente,\n      mensagemRecebida: rawMsg,\n      statusReal,\n      planoAtual,\n      diasRestantes,\n      dataExpiracao,\n      routeIndex: 5,\n      novaEtapa: 'menu',\n      planoPendente: '',\n      diasPendentes: 0,\n      emAtendimento: false,\n      bannerEnviado: false,\n      planoSelecionado: '',\n      formaPagamento: '',\n      diasPlano: 30,\n      loginApp,\n      senhaApp,\n      servidorDns\n    }\n  }];\n}\n\n// 2. Se cliente ja esta em atendimento com atendente humano, bot fica em silencio\nif (emAtendimento) {\n  return [];\n}\n\n// 3. Voltar ao menu\nif (cleanMsg === 'menu') {\n  etapaConversa = 'menu';\n  planoPendente = '';\n  diasPendentes = 0;\n}\n\n// 4. Fluxo de Compra baseado no estado do CRM\nif (etapaConversa === 'aguardando_plano') {\n  const plans = {\n    '1': { name: 'Plano Diário (24h) - R$ 2,00', days: 1 },\n    '2': { name: 'Plano 14 Dias - R$ 15,00', days: 14 },\n    '3': { name: 'Plano Solteiro (Mensal) - R$ 25,00', days: 30 },\n    '4': { name: 'Plano Família (Mensal) - R$ 30,00', days: 30 }\n  };\n  const sel = plans[cleanMsg];\n  if (sel) {\n    etapaConversa = 'aguardando_pagamento';\n    planoPendente = sel.name;\n    diasPendentes = sel.days;\n    planoSelecionado = sel.name;\n    diasPlano = sel.days;\n    routeIndex = 7; // Solicitar Forma de Pagamento\n  } else {\n    routeIndex = 10; // Opcao Invalida / Reenviar Planos\n  }\n} else if (etapaConversa === 'aguardando_pagamento') {\n  const payments = {\n    '1': 'PIX', 'pix': 'PIX',\n    '2': 'Cartão', 'cartao': 'Cartão', 'cartao de credito': 'Cartão',\n    '3': 'Boleto', 'boleto': 'Boleto'\n  };\n  formaPagamento = payments[cleanMsg] || '';\n  if (formaPagamento) {\n    etapaConversa = 'menu';\n    planoSelecionado = planoPendente || planoAtual || 'Plano Solteiro (Mensal) - R$ 25,00';\n    diasPlano = diasPendentes || 30;\n    planoPendente = '';\n    diasPendentes = 0;\n    emAtendimento = true; // Transfere para atendente confirmar pagamento\n    routeIndex = 8; // Concluir Pedido no CRM\n  } else {\n    planoSelecionado = planoPendente;\n    routeIndex = 9; // Pagamento invalido\n  }\n} else {\n  // Menu Principal / Opcoes Gerais\n  if (cleanMsg === '1' || cleanMsg.includes('plano') || cleanMsg.includes('preco')) {\n    if (statusReal === 'ativo') {\n      routeIndex = 1; // Suporte Tecnico\n    } else if (statusReal === 'expirado') {\n      etapaConversa = 'aguardando_pagamento';\n      planoPendente = planoAtual || 'Plano Solteiro (Mensal) - R$ 25,00';\n      diasPendentes = 30;\n      planoSelecionado = planoPendente;\n      diasPlano = 30;\n      routeIndex = 7; // Solicitar Forma de Pagamento para renovar direto\n    } else {\n      etapaConversa = 'aguardando_plano';\n      routeIndex = 0; // Enviar Lista de Planos\n    }\n  } else if (cleanMsg === '2') {\n    if (statusReal === 'ativo' || statusReal === 'expirado') {\n      // Renovar / Estender Plano\n      etapaConversa = 'aguardando_pagamento';\n      planoPendente = planoAtual || 'Plano Solteiro (Mensal) - R$ 25,00';\n      diasPendentes = 30;\n      planoSelecionado = planoPendente;\n      diasPlano = 30;\n      routeIndex = 7;\n    } else {\n      routeIndex = 2; // Teste Gratis\n    }\n  } else if (cleanMsg === '3') {\n    if (statusReal === 'ativo') {\n      // Trocar de Plano (Upgrade)\n      etapaConversa = 'aguardando_plano';\n      routeIndex = 0;\n    } else {\n      routeIndex = 1; // Suporte Tecnico\n    }\n  } else if (cleanMsg === '4' || cleanMsg.includes('login') || cleanMsg.includes('senha') || cleanMsg.includes('dados de acesso') || cleanMsg.includes('usuario')) {\n    if (statusReal === 'ativo') {\n      routeIndex = 13; // Enviar Dados de Acesso\n    } else {\n      routeIndex = 6;\n    }\n  } else if (cleanMsg === '5' || cleanMsg.includes('atendente') || cleanMsg.includes('humano')) {\n    emAtendimento = true;\n    routeIndex = 3; // Encaminhar Atendente\n  } else if (cleanMsg === 'renovar') {\n    etapaConversa = 'aguardando_pagamento';\n    planoPendente = planoAtual || 'Plano Solteiro (Mensal) - R$ 25,00';\n    diasPendentes = 30;\n    planoSelecionado = planoPendente;\n    diasPlano = 30;\n    routeIndex = 7;\n  } else if (cleanMsg.includes('suporte') || cleanMsg.includes('ajuda') || cleanMsg.includes('defeito') || cleanMsg.includes('instala')) {\n    routeIndex = 1;\n  } else if (cleanMsg.includes('teste') || cleanMsg.includes('gratis')) {\n    routeIndex = 2;\n  } else {\n    // Saudacao / Mensagem Desconhecida\n    if (statusReal === 'ativo') {\n      routeIndex = 11; // Menu Assinante Ativo\n    } else if (statusReal === 'expirado') {\n      routeIndex = 12; // Menu Assinante Expirado\n    } else {\n      if (!bannerEnviado) {\n        bannerEnviado = true;\n        routeIndex = 4; // Enviar Imagem do Menu + Menu Principal\n      } else {\n        routeIndex = 6; // Enviar Menu Principal\n      }\n    }\n  }\n}\n\nreturn [{\n  json: {\n    telefone,\n    nomeCliente,\n    mensagemRecebida: rawMsg,\n    statusReal,\n    planoAtual,\n    diasRestantes,\n    dataExpiracao,\n    routeIndex,\n    novaEtapa: etapaConversa,\n    planoPendente,\n    diasPendentes,\n    emAtendimento,\n    bannerEnviado,\n    planoSelecionado,\n    formaPagamento,\n    diasPlano,\n    loginApp,\n    senhaApp,\n    servidorDns\n  }\n}];"
       },
       "id": "code-filter-process",
       "name": "Filtrar e Processar Mensagem",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        440,
+        680,
         300
       ]
     },
     {
       "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE crm_clientes SET\n  etapa_conversa = '{{ $json.novaEtapa }}',\n  plano_pendente = '{{ $json.planoPendente }}',\n  dias_pendentes = {{ $json.diasPendentes || 0 }},\n  em_atendimento = {{ $json.emAtendimento }},\n  banner_enviado = {{ $json.bannerEnviado }},\n  updated_at = NOW()\nWHERE telefone = '{{ $json.telefone }}'\nRETURNING \n  telefone,\n  nome AS \"nomeCliente\",\n  '{{ $json.mensagemRecebida.replace(/'/g, \"''\") }}' AS \"mensagemRecebida\",\n  '{{ $json.statusReal }}' AS \"statusReal\",\n  '{{ $json.planoAtual }}' AS \"planoAtual\",\n  {{ $json.diasRestantes || 0 }} AS \"diasRestantes\",\n  '{{ $json.dataExpiracao }}' AS \"dataExpiracao\",\n  {{ $json.routeIndex }} AS \"routeIndex\",\n  '{{ $json.novaEtapa }}' AS \"novaEtapa\",\n  '{{ $json.planoPendente }}' AS \"planoPendente\",\n  {{ $json.diasPendentes || 0 }} AS \"diasPendentes\",\n  {{ $json.emAtendimento }} AS \"emAtendimento\",\n  {{ $json.bannerEnviado }} AS \"bannerEnviado\",\n  '{{ $json.planoSelecionado }}' AS \"planoSelecionado\",\n  '{{ $json.formaPagamento }}' AS \"formaPagamento\",\n  {{ $json.diasPlano || 30 }} AS \"diasPlano\",\n  '{{ $json.loginApp }}' AS \"loginApp\",\n  '{{ $json.senhaApp }}' AS \"senhaApp\",\n  '{{ $json.servidorDns }}' AS \"servidorDns\";"
+      },
+      "id": "crm-sync-state",
+      "name": "Sincronizar Estado no CRM",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        880,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "Q5qz8vlbxgg6AscX",
+          "name": "Postgres CRM"
+        }
+      }
+    },
+    {
+      "parameters": {
         "mode": "expression",
         "output": "={{ $json.routeIndex }}",
-        "numberOutputs": 11
+        "numberOutputs": 14
       },
       "id": "roteador",
       "name": "Roteador de Opções",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3,
       "position": [
-        700,
+        1080,
         300
       ]
     },
@@ -75,6 +128,10 @@
               "value": "={{ $json.telefone }}"
             },
             {
+              "name": "delay",
+              "value": "={{ 1200 }}"
+            },
+            {
               "name": "text",
               "value": "🎬 *PLANOS E PREÇOS - IMPORPLAY*\n\nEscolha o plano ideal para você digitando apenas o número correspondente:\n\n1️⃣ *Plano Diário* (24h) — R$ 2,00\n2️⃣ *Plano 14 Dias* — R$ 15,00\n3️⃣ *Plano Solteiro* (Mensal) — R$ 25,00\n4️⃣ *Plano Família* (Mensal) — R$ 30,00\n\nDigite *MENU* para voltar."
             }
@@ -86,7 +143,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1000,
+        1350,
         80
       ]
     },
@@ -116,6 +173,10 @@
               "value": "={{ $json.telefone }}"
             },
             {
+              "name": "delay",
+              "value": "={{ 1200 }}"
+            },
+            {
               "name": "text",
               "value": "={{ `🔧 *SUPORTE TÉCNICO - IMPORPLAY*\n\nPara resolvermos seu problema rapidamente, tente as seguintes etapas:\n\n1️⃣ *App não abre:* Desinstale e reinstale o aplicativo no seu aparelho.\n2️⃣ *Tela preta ou travamento:* Reinicie a TV e o roteador de internet (desligue da tomada por 30 segundos).\n3️⃣ *Erro de login:* Verifique se digitou o usuário e a senha exatamente como informados pelo atendente.\n\n📺 *Dispositivos compatíveis:* Smart TVs (Samsung, LG, Android TV), Fire TV Stick, Roku, Chromecast e TV Box.\n\n💬 Precisa de suporte personalizado? Digite *5* para falar com nosso atendente ou *MENU* para voltar.` }}"
             }
@@ -127,7 +188,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1000,
+        1350,
         240
       ]
     },
@@ -157,6 +218,10 @@
               "value": "={{ $json.telefone }}"
             },
             {
+              "name": "delay",
+              "value": "={{ 1200 }}"
+            },
+            {
               "name": "text",
               "value": "={{ `🎬 *TESTE GRÁTIS - IMPORPLAY*\n\nÓtima escolha, *${$json.nomeCliente}*! 🎉\n\nSeu teste grátis de *30 minutos* é gerado diretamente por um de nossos atendentes. Digite *5* para falar com a equipe e receber seu login agora mesmo!\n\n💡 *Quer testar com mais calma?* Por apenas *R$ 2,00*, você garante o *Plano Diário (24h)* e assiste a tudo por um dia inteiro sem pressa.\n\nDigite *5* para solicitar seu acesso com o atendente ou *MENU* para voltar.` }}"
             }
@@ -168,7 +233,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1000,
+        1350,
         400
       ]
     },
@@ -198,8 +263,12 @@
               "value": "={{ $json.telefone }}"
             },
             {
+              "name": "delay",
+              "value": "={{ 1200 }}"
+            },
+            {
               "name": "text",
-              "value": "👨‍💻 *ATENDIMENTO HUMANO - IMPORPLAY*\n\nRecebido! Estou transferindo você para a nossa equipe de atendimento. 🙂\n\n⏰ *Horário de Atendimento:*\n• Segunda a Sexta: 08h às 20h\n• Sábados: 09h às 15h\n\nEnquanto nosso atendente se conecta, pode ir digitando sua dúvida ou o que precisa para agilizarmos seu atendimento! ✍️"
+              "value": "👨‍💻 *ATENDIMENTO HUMANO - IMPORPLAY*\n\nRecebido! Estou transferindo você para a nossa equipe de atendimento. 🙂\n\n⏰ *Horário de Atendimento:*\n• Segunda a Sexta: 08h às 20h\n• Sábados: 09h às 15h\n\nEnquanto nosso atendente se conecta, pode ir digitando sua dúvida ou o que precisa para agilizarmos seu atendimento! ✍️\n\nO menu ficará pausado durante o atendimento. Digite *Encerrar* quando terminar."
             }
           ]
         }
@@ -209,91 +278,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1000,
+        1350,
         560
-      ]
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "http://evolution-api:8080/message/sendText/chatbot-filmes",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "apikey",
-              "value": "={{ $env.EVOLUTION_API_KEY }}"
-            },
-            {
-              "name": "Content-Type",
-              "value": "application/json"
-            }
-          ]
-        },
-        "sendBody": true,
-        "specifyBody": "keypair",
-        "bodyParameters": {
-          "parameters": [
-            {
-              "name": "number",
-              "value": "={{ $('Filtrar e Processar Mensagem').item.json.telefone }}"
-            },
-            {
-              "name": "text",
-              "value": "={{ `Olá, *${$('Filtrar e Processar Mensagem').item.json.nomeCliente}*! 👋\n\nBem-vindo ao *IMPORPLAY* 📺🎬\nO melhor app de filmes, séries e esportes para a sua TV!\n\nDigite o número da opção desejada:\n\n1️⃣ *Planos e Preços*\n2️⃣ *Teste Grátis*\n3️⃣ *Suporte Técnico*\n5️⃣ *Falar com Atendente*\n\n✍️ *Responda com 1, 2, 3 ou 5*` }}"
-            }
-          ]
-        }
-      },
-      "id": "menu-principal",
-      "name": "Enviar Menu Principal",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1000,
-        720
-      ]
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "http://evolution-api:8080/message/sendText/chatbot-filmes",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "apikey",
-              "value": "={{ $env.EVOLUTION_API_KEY }}"
-            },
-            {
-              "name": "Content-Type",
-              "value": "application/json"
-            }
-          ]
-        },
-        "sendBody": true,
-        "specifyBody": "keypair",
-        "bodyParameters": {
-          "parameters": [
-            {
-              "name": "number",
-              "value": "={{ $json.telefone }}"
-            },
-            {
-              "name": "text",
-              "value": "Conversa finalizada com sucesso. Obrigado pela preferencia!🙏"
-            }
-          ]
-        },
-        "options": {}
-      },
-      "id": "finalizar-atendimento",
-      "name": "Confirmar Finalizacao",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1000,
-        880
       ]
     },
     {
@@ -350,8 +336,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1000,
-        650
+        1350,
+        700
       ]
     },
     {
@@ -380,6 +366,102 @@
               "value": "={{ $json.telefone }}"
             },
             {
+              "name": "delay",
+              "value": "={{ 1200 }}"
+            },
+            {
+              "name": "text",
+              "value": "Conversa finalizada com sucesso. Obrigado pela preferencia!🙏"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "finalizar-atendimento",
+      "name": "Confirmar Finalizacao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1350,
+        860
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://evolution-api:8080/message/sendText/chatbot-filmes",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "number",
+              "value": "={{ $json.telefone || $('Sincronizar Estado no CRM').item.json.telefone }}"
+            },
+            {
+              "name": "delay",
+              "value": "={{ 1200 }}"
+            },
+            {
+              "name": "text",
+              "value": "={{ `Olá, *${$json.nomeCliente || $('Sincronizar Estado no CRM').item.json.nomeCliente}*! 👋\n\nBem-vindo ao *IMPORPLAY* 📺🎬\nO melhor app de filmes, séries e esportes para a sua TV!\n\nDigite o número da opção desejada:\n\n1️⃣ *Planos e Preços*\n2️⃣ *Teste Grátis*\n3️⃣ *Suporte Técnico*\n5️⃣ *Falar com Atendente*\n\n✍️ *Responda com 1, 2, 3 ou 5*` }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "menu-principal",
+      "name": "Enviar Menu Principal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1650,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://evolution-api:8080/message/sendText/chatbot-filmes",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "number",
+              "value": "={{ $json.telefone }}"
+            },
+            {
+              "name": "delay",
+              "value": "={{ 1200 }}"
+            },
+            {
               "name": "text",
               "value": "={{ `💳 *FORMA DE PAGAMENTO*\n\nVocê escolheu: *${$json.planoSelecionado}*\n\nDigite o número da forma de pagamento:\n\n1️⃣ PIX\n2️⃣ Cartão\n3️⃣ Boleto` }}"
             }
@@ -392,9 +474,29 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1000,
-        1020
+        1350,
+        1000
       ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH updated AS (\n  UPDATE crm_clientes SET\n    plano_atual = '{{ $json.planoSelecionado }}',\n    forma_pagamento = '{{ $json.formaPagamento }}',\n    data_inicio = NOW(),\n    data_expiracao = NOW() + INTERVAL '{{ $json.diasPlano }} days',\n    status = 'ativo',\n    total_compras = total_compras + 1,\n    etapa_conversa = 'menu',\n    plano_pendente = NULL,\n    dias_pendentes = 0,\n    em_atendimento = true,\n    updated_at = NOW()\n  WHERE telefone = '{{ $json.telefone }}'\n  RETURNING id, telefone, nome, plano_atual, forma_pagamento\n),\ninserted AS (\n  INSERT INTO crm_historico_pedidos (cliente_id, telefone, plano, forma_pagamento, status)\n  SELECT id, telefone, plano_atual, forma_pagamento, 'concluido'\n  FROM updated\n)\nSELECT \n  telefone,\n  nome AS \"nomeCliente\",\n  plano_atual AS \"planoSelecionado\",\n  forma_pagamento AS \"formaPagamento\",\n  {{ $json.diasPlano }} AS \"diasPlano\"\nFROM updated;"
+      },
+      "id": "crm-update-order",
+      "name": "Atualizar CRM após Pedido",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1350,
+        1160
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "Q5qz8vlbxgg6AscX",
+          "name": "Postgres CRM"
+        }
+      }
     },
     {
       "parameters": {
@@ -422,8 +524,12 @@
               "value": "={{ $env.WHATSAPP_ATENDENTE }}"
             },
             {
+              "name": "delay",
+              "value": "={{ 1200 }}"
+            },
+            {
               "name": "text",
-              "value": "={{ `🛒 *NOVO PEDIDO - IMPORPLAY*\n\n👤 Cliente: *${$('Filtrar e Processar Mensagem').item.json.nomeCliente}*\n📱 WhatsApp: ${$('Filtrar e Processar Mensagem').item.json.telefone}\n📦 Plano: *${$('Filtrar e Processar Mensagem').item.json.planoSelecionado}*\n💳 Pagamento: *${$('Filtrar e Processar Mensagem').item.json.formaPagamento}*\n\nCliente aguardando atendimento para concluir a compra.` }}"
+              "value": "={{ `🛒 *NOVO PEDIDO (CRM ATUALIZADO) - IMPORPLAY*\n\n👤 Cliente: *${$json.nomeCliente}*\n📱 WhatsApp: ${$json.telefone}\n📦 Plano: *${$json.planoSelecionado}*\n💳 Pagamento: *${$json.formaPagamento}*\n🗓️ Validade: +${$json.diasPlano} dias\n\nCliente aguardando atendimento para concluir a compra.` }}"
             }
           ]
         },
@@ -434,8 +540,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1300,
-        1020
+        1650,
+        1100
       ]
     },
     {
@@ -461,11 +567,15 @@
           "parameters": [
             {
               "name": "number",
-              "value": "={{ $('Filtrar e Processar Mensagem').item.json.telefone }}"
+              "value": "={{ $json.telefone }}"
+            },
+            {
+              "name": "delay",
+              "value": "={{ 1200 }}"
             },
             {
               "name": "text",
-              "value": "Pedido recebido! ✅\n\nSeus dados foram encaminhados ao atendente. Aguarde o contato para concluir sua compra.\n\nDigite *finalizar* quando o atendimento terminar."
+              "value": "Pedido recebido! ✅\n\nSeus dados foram salvos no nosso sistema e encaminhados ao atendente. Aguarde o contato para concluir sua compra.\n\nDigite *Encerrar* quando o atendimento terminar."
             }
           ]
         },
@@ -476,13 +586,297 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1600,
-        1020
+        1650,
+        1220
       ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://evolution-api:8080/message/sendText/chatbot-filmes",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "number",
+              "value": "={{ $json.telefone }}"
+            },
+            {
+              "name": "delay",
+              "value": "={{ 1200 }}"
+            },
+            {
+              "name": "text",
+              "value": "={{ `Olá, *${$json.nomeCliente}*! 👋\nVocê é nosso assinante *IMPORPLAY* ⭐\n\n📦 *Plano Ativo:* ${$json.planoAtual}\n🗓️ *Vencimento:* ${$json.dataExpiracao} (*${$json.diasRestantes} dias restantes*)\n\nComo podemos te ajudar hoje?\n\n1️⃣ *Suporte Técnico* (App ou TV)\n2️⃣ *Renovar / Estender Plano*\n3️⃣ *Trocar de Plano* (Upgrade)\n4️⃣ *Ver Meus Dados de Acesso* (Login e Senha)\n5️⃣ *Falar com Atendente*\n\n✍️ *Digite 1, 2, 3, 4 ou 5*` }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "menu-assinante-ativo",
+      "name": "Enviar Menu Assinante Ativo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1350,
+        1360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://evolution-api:8080/message/sendText/chatbot-filmes",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "number",
+              "value": "={{ $json.telefone }}"
+            },
+            {
+              "name": "delay",
+              "value": "={{ 1200 }}"
+            },
+            {
+              "name": "text",
+              "value": "={{ `Olá, *${$json.nomeCliente}*! 👋\nSentimos sua falta no *IMPORPLAY*! 📺\n\n⚠️ Notamos que seu plano *${$json.planoAtual}* venceu em *${$json.dataExpiracao}*.\n\nQue tal reativar seu acesso agora mesmo para não perder suas séries e canais favoritos?\n\n1️⃣ *Renovar mesmo plano* (${$json.planoAtual})\n2️⃣ *Ver todos os planos e preços*\n3️⃣ *Suporte Técnico*\n5️⃣ *Falar com Atendente*\n\n✍️ *Digite 1, 2, 3 ou 5*` }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "menu-assinante-expirado",
+      "name": "Enviar Menu Assinante Expirado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1350,
+        1500
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://evolution-api:8080/message/sendText/chatbot-filmes",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "number",
+              "value": "={{ $json.telefone }}"
+            },
+            {
+              "name": "delay",
+              "value": "={{ 1200 }}"
+            },
+            {
+              "name": "text",
+              "value": "={{ $json.loginApp ? `🔐 *SEUS DADOS DE ACESSO - IMPORPLAY*\n\nOlá, *${$json.nomeCliente}*! Aqui estão seus dados de conexão:\n\n👤 *Usuário:* ${$json.loginApp}\n🔑 *Senha:* ${$json.senhaApp}\n🌐 *Servidor/DNS:* ${$json.servidorDns || 'http://app.imporplay.tv'}\n📱 *Aplicativo:* IMPORPLAY TV\n\n💡 *Dica:* Guarde esta mensagem! Se precisar de suporte para configurar, digite *1* ou digite *5* para atendente.` : `🔐 *DADOS DE ACESSO - IMPORPLAY*\n\nOlá, *${$json.nomeCliente}*! 👋\n\nSeu plano está ativo (*${$json.planoAtual}*), mas suas credenciais individuais ainda não foram vinculadas ao seu WhatsApp.\n\nDigite *5* para falar com o atendente e receber seu usuário e senha agora mesmo!` }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "resposta-credenciais",
+      "name": "Enviar Dados de Acesso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1350,
+        1640
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10 * * *"
+            }
+          ]
+        }
+      },
+      "id": "cron-cobranca-trigger",
+      "name": "Agendador Régua de Cobrança",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        100,
+        1900
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "executar-cobranca",
+        "responseMode": "onReceived",
+        "responseCode": 200,
+        "options": {}
+      },
+      "id": "manual-cobranca-trigger",
+      "name": "Disparar Cobrança Manualmente",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "executar-cobranca",
+      "position": [
+        100,
+        2040
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT \n  id,\n  telefone,\n  nome,\n  plano_atual,\n  TO_CHAR(data_expiracao, 'DD/MM/YYYY') as data_expiracao_fmt,\n  CASE \n    WHEN data_expiracao::date = (NOW() + INTERVAL '3 days')::date THEN 'aviso_3_dias'\n    WHEN data_expiracao::date = NOW()::date THEN 'aviso_hoje'\n    WHEN data_expiracao::date = (NOW() - INTERVAL '1 day')::date THEN 'aviso_expirado_1_dia'\n    ELSE 'nenhum'\n  END as tipo_aviso,\n  CASE \n    WHEN data_expiracao::date = (NOW() + INTERVAL '3 days')::date THEN \n      '🔔 *AVISO DE VENCIMENTO - IMPORPLAY*\n\nOlá, *' || nome || '*! 👋\n\nFaltam apenas *3 dias* para o vencimento do seu plano *' || COALESCE(plano_atual, 'Mensal') || '* (vence em ' || TO_CHAR(data_expiracao, 'DD/MM/YYYY') || ').\n\n💡 *Evite ficar sem sinal no final de semana!*\n\n✍️ Responda *1* ou *RENOVAR* para estender seu acesso agora mesmo com 1 clique!'\n    WHEN data_expiracao::date = NOW()::date THEN \n      '⚠️ *SEU PLANO VENCE HOJE - IMPORPLAY*\n\nOlá, *' || nome || '*! 👋\n\nSeu plano *' || COALESCE(plano_atual, 'Mensal') || '* encerra hoje.\n\nPara não perder suas séries e canais favoritos:\n\n✍️ Responda *1* ou *RENOVAR* para gerar seu PIX de renovação imediata!'\n    WHEN data_expiracao::date = (NOW() - INTERVAL '1 day')::date THEN \n      '📺 *SENTIMOS SUA FALTA - IMPORPLAY*\n\nOlá, *' || nome || '*! 👋\n\nNotamos que seu plano *' || COALESCE(plano_atual, 'Mensal') || '* venceu ontem.\n\nReative seu acesso agora mesmo com o mesmo valor promocional!\n\n✍️ Responda *1* ou *RENOVAR* para reativar seu acesso.'\n  END as mensagem_aviso\nFROM crm_clientes\nWHERE \n  data_expiracao IS NOT NULL\n  AND (ultimo_aviso_cobranca IS NULL OR ultimo_aviso_cobranca < CURRENT_DATE)\n  AND (\n    data_expiracao::date = (NOW() + INTERVAL '3 days')::date\n    OR data_expiracao::date = NOW()::date\n    OR data_expiracao::date = (NOW() - INTERVAL '1 day')::date\n  );"
+      },
+      "id": "crm-busca-vencimentos",
+      "name": "Buscar Vencimentos no CRM",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        400,
+        1950
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "Q5qz8vlbxgg6AscX",
+          "name": "Postgres CRM"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://evolution-api:8080/message/sendText/chatbot-filmes",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "number",
+              "value": "={{ $json.telefone }}"
+            },
+            {
+              "name": "delay",
+              "value": "={{ 1500 }}"
+            },
+            {
+              "name": "text",
+              "value": "={{ $json.mensagem_aviso }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "envio-aviso-cobranca",
+      "name": "Enviar Aviso de Cobrança WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        1950
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE crm_clientes \nSET ultimo_aviso_cobranca = CURRENT_DATE, updated_at = NOW() \nWHERE id = {{ $('Buscar Vencimentos no CRM').item.json.id }};"
+      },
+      "id": "crm-registra-aviso",
+      "name": "Registrar Aviso Enviado no CRM",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        1950
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "Q5qz8vlbxgg6AscX",
+          "name": "Postgres CRM"
+        }
+      }
     }
   ],
   "connections": {
     "Webhook WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Extrair e Validar Mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair e Validar Mensagem": {
+      "main": [
+        [
+          {
+            "node": "Consultar ou Criar no CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar ou Criar no CRM": {
       "main": [
         [
           {
@@ -494,6 +888,17 @@
       ]
     },
     "Filtrar e Processar Mensagem": {
+      "main": [
+        [
+          {
+            "node": "Sincronizar Estado no CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sincronizar Estado no CRM": {
       "main": [
         [
           {
@@ -564,7 +969,7 @@
         ],
         [
           {
-            "node": "Enviar Pedido ao Atendente",
+            "node": "Atualizar CRM após Pedido",
             "type": "main",
             "index": 0
           }
@@ -582,6 +987,27 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Enviar Menu Assinante Ativo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar Menu Assinante Expirado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar Dados de Acesso",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -596,11 +1022,60 @@
         ]
       ]
     },
-    "Enviar Pedido ao Atendente": {
+    "Atualizar CRM após Pedido": {
       "main": [
         [
           {
+            "node": "Enviar Pedido ao Atendente",
+            "type": "main",
+            "index": 0
+          },
+          {
             "node": "Confirmar Pedido ao Cliente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agendador Régua de Cobrança": {
+      "main": [
+        [
+          {
+            "node": "Buscar Vencimentos no CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Disparar Cobrança Manualmente": {
+      "main": [
+        [
+          {
+            "node": "Buscar Vencimentos no CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Vencimentos no CRM": {
+      "main": [
+        [
+          {
+            "node": "Enviar Aviso de Cobrança WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar Aviso de Cobrança WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Registrar Aviso Enviado no CRM",
             "type": "main",
             "index": 0
           }
