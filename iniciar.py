@@ -46,6 +46,12 @@ INSTANCE_NAME = "chatbot-filmes"
 EVOLUTION_LOCAL_URL = "http://localhost:8080"
 N8N_LOCAL_URL = "http://localhost:5678"
 CHATWOOT_LOCAL_URL = "http://localhost:3000"
+DASHBOARD_LOCAL_URL = "http://localhost:8085"
+
+try:
+    import dashboard
+except ImportError:
+    dashboard = None
 
 # Cores para terminal
 class Colors:
@@ -709,7 +715,7 @@ def interactive_menu(api_key):
         print(f" {Colors.BOLD}[3]{Colors.RESET}  📱 Conectar WhatsApp / Gerar QR Code")
         print(f" {Colors.BOLD}[4]{Colors.RESET}  📜 Ver Logs do n8n em Tempo Real")
         print(f" {Colors.BOLD}[5]{Colors.RESET}  📜 Ver Logs da Evolution API em Tempo Real")
-        print(f" {Colors.BOLD}[6]{Colors.RESET}  🌐 Abrir Interfaces Web no Navegador (n8n, Chatwoot, Evolution)")
+        print(f" {Colors.BOLD}[6]{Colors.RESET}  🌐 Abrir Interfaces Web no Navegador (n8n, Chatwoot, Evolution, Dashboard)")
         print(f" {Colors.BOLD}[7]{Colors.RESET}  🔄 Reiniciar Todos os Serviços")
         print(f" {Colors.BOLD}[8]{Colors.RESET}  ⏹️  Parar Todos os Serviços")
         print(f" {Colors.BOLD}[9]{Colors.RESET}  👥 Consultar Clientes no CRM (PostgreSQL)")
@@ -717,11 +723,12 @@ def interactive_menu(api_key):
         print(f" {Colors.BOLD}[11]{Colors.RESET} 🔑 Cadastrar/Editar Credenciais do Cliente (Login/Senha)")
         print(f" {Colors.BOLD}[12]{Colors.RESET} 🔔 Disparar Régua de Cobrança Manualmente (Vencimentos)")
         print(f" {Colors.BOLD}[13]{Colors.RESET} 🛠️  Diagnosticar e Corrigir Chatwoot (Timeout & Rota Anti-Falha)")
+        print(f" {Colors.BOLD}[14]{Colors.RESET} 📈 Abrir Dashboard de Métricas e CRM Web (Porta 8085)")
         print(f" {Colors.BOLD}[0]{Colors.RESET}  🚪 Sair (os containers continuarão rodando em background)")
         print(f"{'-' * 65}")
         
         try:
-            choice = input(f"{Colors.CYAN}Escolha uma opção [0-13]: {Colors.RESET}").strip()
+            choice = input(f"{Colors.CYAN}Escolha uma opção [0-14]: {Colors.RESET}").strip()
         except (KeyboardInterrupt, EOFError):
             print("\nEncerrando painel.")
             break
@@ -758,6 +765,7 @@ def interactive_menu(api_key):
             webbrowser.open(N8N_LOCAL_URL)
             webbrowser.open(CHATWOOT_LOCAL_URL)
             webbrowser.open(f"{EVOLUTION_LOCAL_URL}/instance/connect/{INSTANCE_NAME}")
+            webbrowser.open(DASHBOARD_LOCAL_URL)
             log_success("Páginas abertas no seu navegador padrão!")
             input(f"\n{Colors.DIM}Pressione ENTER para voltar ao menu...{Colors.RESET}")
             
@@ -793,6 +801,12 @@ def interactive_menu(api_key):
             verify_and_repair_chatwoot(silent=False)
             input(f"\n{Colors.DIM}Pressione ENTER para voltar ao menu...{Colors.RESET}")
             
+        elif choice == "14":
+            log_info(f"Abrindo Dashboard de Métricas em {DASHBOARD_LOCAL_URL}...")
+            webbrowser.open(DASHBOARD_LOCAL_URL)
+            log_success("Dashboard aberto com sucesso no navegador!")
+            input(f"\n{Colors.DIM}Pressione ENTER para voltar ao menu...{Colors.RESET}")
+
         elif choice == "0":
             log_success("Painel encerrado. A automação permanece ativa no Docker!")
             break
@@ -820,10 +834,16 @@ def main():
     start_docker_containers()
     wait_for_services(env_vars)
     
-    # 4. CRM Database, Backup & Resiliência do Chatwoot
+    # 4. CRM Database, Backup, Resiliência do Chatwoot & Dashboard Web
     setup_crm_database()
     backup_crm_database()
     verify_and_repair_chatwoot(silent=True)
+    if dashboard:
+        try:
+            dashboard.start_dashboard_thread(port=8085)
+            log_success("Dashboard de Métricas Web ativo em http://localhost:8085")
+        except Exception as e:
+            log_warn(f"Não foi possível iniciar o Dashboard Web: {e}")
     
     # 5. Evolution API & WhatsApp
     setup_evolution_instance(api_key)

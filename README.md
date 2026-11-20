@@ -26,6 +26,13 @@ Chatbot de atendimento, vendas e pós-venda para WhatsApp usando Evolution API, 
   - Transferência para atendimento humano com silenciamento automático do robô.
   - Retomada do bot com a mensagem `Encerrar`.
   - Integração opcional com Chatwoot multi-atendente.
+- **Dashboard de Métricas e BI em Tempo Real (`http://localhost:8085`)**:
+  - Servidor Web e API REST embutidos em tempo real (Dark Mode moderno com Tailwind e Chart.js).
+  - Indicadores financeiros: MRR Estimado, Faturamento Total, Faturamento 30 Dias e Ticket Médio.
+  - Indicadores de Funil & CRM: Clientes Ativos, Leads, Expirados, Em Atendimento, Taxa de Conversão (%), Churn (%) e Retenção (%).
+  - Gráficos visuais de Planos Mais Vendidos e Formas de Pagamento.
+  - Tabela dinâmica de Próximos Vencimentos com dias restantes, status e histórico de avisos.
+  - Ações rápidas em 1 clique: Disparo manual da régua de cobrança e backup instantâneo do CRM.
 - **Backups e Gestão no Terminal**:
   - Dumps SQL automáticos e rotativos do banco PostgreSQL em `backups/`.
   - Painel interativo via terminal ou executável Windows (.exe).
@@ -42,6 +49,7 @@ Chatbot de atendimento, vendas e pós-venda para WhatsApp usando Evolution API, 
   - Evolution API: `8080`
   - n8n: `5678`
   - Chatwoot: `3000`
+  - Dashboard de Métricas: `8085`
 
 ## 🚀 Inicialização Rápida (Recomendado)
 
@@ -265,39 +273,43 @@ Use o último comando somente se quiser recriar o banco, a sessão do WhatsApp e
 
 ## Painel de Controle e Menu Interativo
 
-Ao executar o launcher (`Chatbot-Imporplay.exe`, `python3 iniciar.py` ou `python3 start.py`), você tem acesso ao menu com 12 opções administrativas:
+Ao executar o launcher (`Chatbot-Imporplay.exe`, `python3 iniciar.py` ou `python3 start.py`), você tem acesso ao menu com 14 opções administrativas:
 
 ```text
-==================================================
+=================================================================
         PAINEL DE CONTROLE - CHATBOT IMPORPLAY
-==================================================
-  [1] Ver Status de Todos os Servicos
-  [2] Iniciar Todos os Servicos (Docker Up)
-  [3] Parar Todos os Servicos (Docker Down)
-  [4] Reiniciar Todos os Servicos
-  [5] Conectar WhatsApp (Exibir QR Code)
-  [6] Desconectar / Deletar Sessao WhatsApp
-  [7] Enviar Mensagem de Teste no WhatsApp
-  [8] Testar Webhook do n8n
-  [9] Consultar Clientes no CRM (PostgreSQL)
-  [10] Gerenciar Credenciais de Clientes IPTV
-  [11] Disparar Regua de Cobranca Manualmente
-  [12] Fazer Backup do Banco de Dados CRM
-  [13] Diagnosticar e Corrigir Integracao Chatwoot
-  [0] Sair
-==================================================
+=================================================================
+  [1]  Verificar Status Geral (WhatsApp + Serviços)
+  [2]  Executar Teste de Ponta a Ponta (E2E)
+  [3]  Conectar WhatsApp / Gerar QR Code
+  [4]  Ver Logs do n8n em Tempo Real
+  [5]  Ver Logs da Evolution API em Tempo Real
+  [6]  Abrir Interfaces Web no Navegador (n8n, Chatwoot, Evolution, Dashboard)
+  [7]  Reiniciar Todos os Serviços
+  [8]  Parar Todos os Serviços
+  [9]  Consultar Clientes no CRM (PostgreSQL)
+  [10] Fazer Backup do CRM (PostgreSQL)
+  [11] Cadastrar/Editar Credenciais do Cliente (Login/Senha)
+  [12] Disparar Régua de Cobrança Manualmente (Vencimentos)
+  [13] Diagnosticar e Corrigir Chatwoot (Timeout & Rota Anti-Falha)
+  [14] Abrir Dashboard de Métricas e CRM Web (Porta 8085)
+  [0]  Sair
+=================================================================
 ```
 
+- **Opção [6]**: Abre de uma só vez todas as interfaces nos seus navegadores padrão (n8n, Chatwoot, Evolution API e Dashboard de Métricas).
 - **Opção [9]**: Exibe tabela detalhada de clientes no CRM (telefone, plano, status, validade em dias, total de compras).
-- **Opção [10]**: Permite cadastrar ou atualizar login, senha e servidor DNS de IPTV para qualquer cliente cadastrado.
-- **Opção [11]**: Executa imediatamente a régua de cobrança via webhook (`/webhook/executar-cobranca`), avaliando clientes com vencimento próximo ou expirado.
-- **Opção [12]**: Gera um backup compactado `.sql` no diretório `backups/`, mantendo um histórico automático dos últimos 10 backups.
+- **Opção [10]**: Gera um backup compactado `.sql` no diretório `backups/`, mantendo um histórico automático dos últimos 10 backups.
+- **Opção [11]**: Permite cadastrar ou atualizar login, senha e servidor DNS de IPTV para qualquer cliente cadastrado.
+- **Opção [12]**: Executa imediatamente a régua de cobrança via webhook (`/webhook/executar-cobranca`), avaliando clientes com vencimento próximo ou expirado.
 - **Opção [13]**: Diagnostica e corrige automaticamente o Chatwoot (garante `WEBHOOK_TIMEOUT = 30s` e ajusta a rota interna do webhook para `http://evolution-api:8080`, eliminando o erro de mensagens com falha "não enviada").
+- **Opção [14]**: Inicia e abre o Dashboard Web interativo em `http://localhost:8085` para visualização em tempo real de MRR, faturamento, conversão, churn e vencimentos.
 
 ## Estrutura principal
 
 | Arquivo | Finalidade |
 |---|---|
+| `dashboard.py` | Servidor Web e API REST embutido (porta 8085) com painel interativo de métricas CRM/Financeiras |
 | `docker-compose.yml` | Define Evolution API, n8n, PostgreSQL e Redis |
 | `n8n-workflow-chatbot.json` | Workflow importável no n8n (25 nós, CRM atômico, Anti-Ban e Régua) |
 | `Chatbot-Imporplay.exe` | Executável Windows (x64) com launcher automatizado e painel interativo |

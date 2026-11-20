@@ -62,44 +62,46 @@ async function runValidation() {
   console.log('🧪 BATERIA DE TESTES E2E: SUÍTE COMPLETA CHATBOT + CRM + RÉGUA');
   console.log('=================================================================\n');
 
+  const ts = Date.now();
+
   // Teste 1: Reset inicial
   console.log('[1/8] 🔄 Resetando contato de teste...');
-  await sendWhatsAppMessage('Encerrar', 'VAL_01');
+  await sendWhatsAppMessage('Encerrar', `VAL_${ts}_01`);
   await sleep(1500);
 
   // Teste 2: Saudação de Novo Lead
   console.log('[2/8] 👤 Testando Saudação de NOVO LEAD ("Olá")...');
-  const res2 = await sendWhatsAppMessage('Olá, quero conhecer o app', 'VAL_02');
+  const res2 = await sendWhatsAppMessage('Olá, quero conhecer o app', `VAL_${ts}_02`);
   console.log(`      Webhook status: HTTP ${res2.status}`);
   await sleep(1500);
 
   // Teste 3: Escolha de Plano (Opção 1)
   console.log('[3/8] 📦 Testando Seleção de Planos (Opção "1")...');
-  const res3 = await sendWhatsAppMessage('1', 'VAL_03');
+  const res3 = await sendWhatsAppMessage('1', `VAL_${ts}_03`);
   console.log(`      Webhook status: HTTP ${res3.status}`);
   await sleep(1500);
 
   // Teste 4: Escolha do Plano Solteiro (Opção 3)
   console.log('[4/8] 💳 Testando Escolha do Plano Solteiro (Opção "3")...');
-  const res4 = await sendWhatsAppMessage('3', 'VAL_04');
+  const res4 = await sendWhatsAppMessage('3', `VAL_${ts}_04`);
   console.log(`      Webhook status: HTTP ${res4.status}`);
   await sleep(1500);
 
   // Teste 5: Pagamento com PIX e Atualização no CRM
   console.log('[5/8] 💰 Testando Pagamento PIX e Ativação no CRM...');
-  const res5 = await sendWhatsAppMessage('PIX', 'VAL_05');
+  const res5 = await sendWhatsAppMessage('1', `VAL_${ts}_05`);
   console.log(`      Webhook status: HTTP ${res5.status}`);
   await sleep(2000);
 
   // Teste 6: Auto-Consulta de Credenciais (Opção 4 do Assinante Ativo)
   console.log('[6/8] 🔐 Testando Auto-Consulta de Credenciais (Opção "4")...');
-  const res6 = await sendWhatsAppMessage('4', 'VAL_06');
+  const res6 = await sendWhatsAppMessage('4', `VAL_${ts}_06`);
   console.log(`      Webhook status: HTTP ${res6.status}`);
   await sleep(1500);
 
   // Teste 7: Finalização de Atendimento
   console.log('[7/8] 🚪 Finalizando atendimento com "Encerrar"...');
-  const res7 = await sendWhatsAppMessage('Encerrar', 'VAL_07');
+  const res7 = await sendWhatsAppMessage('Encerrar', `VAL_${ts}_07`);
   console.log(`      Webhook status: HTTP ${res7.status}`);
   await sleep(1500);
 
