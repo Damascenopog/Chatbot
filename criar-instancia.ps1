@@ -23,10 +23,13 @@ try {
 }
 
 $webhookBody = @{
-    "url"               = "http://n8n:5678/webhook/whatsapp-webhook"
-    "webhook_by_events" = $false
-    "events"            = @("MESSAGES_UPSERT")
-} | ConvertTo-Json
+    "webhook" = @{
+        "enabled"         = $true
+        "url"             = "http://n8n:5678/webhook/whatsapp-webhook"
+        "webhookByEvents" = $false
+        "events"          = @("MESSAGES_UPSERT")
+    }
+} | ConvertTo-Json -Depth 5
 
 Write-Host "`nConfigurando webhook..."
 try {

@@ -1,10 +1,19 @@
-# Chatbot WhatsApp - CineApp (App de Filmes para TV)
+﻿# Chatbot WhatsApp - CineApp (App de Filmes para TV)
 # Script auxiliar para configuração inicial da Evolution API
 # Execute após os containers estarem rodando
 
 # ============================================
 # CONFIGURAÇÕES - Altere conforme necessário
 # ============================================
+if (Test-Path (Join-Path $PSScriptRoot ".env")) {
+    Get-Content (Join-Path $PSScriptRoot ".env") | Where-Object { $_ -match '^[^#].*=' } | ForEach-Object {
+        $parts = $_ -split '=', 2
+        if (-not [System.Environment]::GetEnvironmentVariable($parts[0].Trim())) {
+            [System.Environment]::SetEnvironmentVariable($parts[0].Trim(), $parts[1].Trim())
+        }
+    }
+}
+
 $EVOLUTION_URL = "http://localhost:8080"
 $API_KEY = $env:EVOLUTION_API_KEY
 $INSTANCE_NAME = "chatbot-filmes"
@@ -58,12 +67,15 @@ Write-Host "  3. Escaneie o QR Code exibido" -ForegroundColor White
 Write-Host "`n🔗 Configurando webhook para n8n..." -ForegroundColor Cyan
 
 $webhookBody = @{
-    url              = $N8N_WEBHOOK_URL
-    webhook_by_events = $false
-    events           = @(
-        "MESSAGES_UPSERT"
-    )
-} | ConvertTo-Json
+    webhook = @{
+        enabled         = $true
+        url             = $N8N_WEBHOOK_URL
+        webhookByEvents = $false
+        events          = @(
+            "MESSAGES_UPSERT"
+        )
+    }
+} | ConvertTo-Json -Depth 5
 
 # Aguardar um pouco para a instância estar pronta
 Start-Sleep -Seconds 3

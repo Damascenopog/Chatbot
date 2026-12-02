@@ -19,7 +19,7 @@ python -m pip install --upgrade pyinstaller requests qrcode pillow
 
 echo.
 echo ⚙️  [2/3] Compilando iniciar.py em arquivo unico (.exe)...
-pyinstaller --noconfirm --clean --onefile --console --name "Chatbot-Imporplay" iniciar.py
+pyinstaller --noconfirm --clean --onefile --console --hidden-import dashboard --name "Chatbot-Imporplay" iniciar.py
 
 echo.
 echo ===================================================

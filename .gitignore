@@ -12,6 +12,7 @@ node_modules/
 *.png
 *.jpg
 *.jpeg
+qrcode.html
 !assets/
 !assets/*.jpeg
 

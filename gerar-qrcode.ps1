@@ -1,3 +1,12 @@
+﻿if (Test-Path (Join-Path $PSScriptRoot ".env")) {
+    Get-Content (Join-Path $PSScriptRoot ".env") | Where-Object { $_ -match '^[^#].*=' } | ForEach-Object {
+        $parts = $_ -split '=', 2
+        if (-not [System.Environment]::GetEnvironmentVariable($parts[0].Trim())) {
+            [System.Environment]::SetEnvironmentVariable($parts[0].Trim(), $parts[1].Trim())
+        }
+    }
+}
+
 $headers = @{
     "apikey" = $env:EVOLUTION_API_KEY
 }
@@ -39,9 +48,10 @@ try {
 </body>
 </html>
 "@
-        $html | Out-File -FilePath "c:\Users\arfda\Documents\Code\Projetos\Chatbot\qrcode.html" -Encoding utf8
-        Write-Host "Arquivo qrcode.html gerado com sucesso!" -ForegroundColor Green
-        Start-Process "c:\Users\arfda\Documents\Code\Projetos\Chatbot\qrcode.html"
+        $qrPath = Join-Path $PSScriptRoot "qrcode.html"
+        $html | Out-File -FilePath $qrPath -Encoding utf8
+        Write-Host "Arquivo qrcode.html gerado com sucesso em $qrPath!" -ForegroundColor Green
+        Start-Process $qrPath
     } else {
         Write-Host "QR Code não encontrado na resposta ou já conectado." -ForegroundColor Yellow
     }

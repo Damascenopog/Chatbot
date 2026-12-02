@@ -19,6 +19,7 @@ Este script realiza toda a preparação inicial:
 """
 
 import os
+import re
 import sys
 import time
 import json
@@ -431,68 +432,105 @@ def check_whatsapp_status(api_key):
 # 5. CONFIGURAÇÃO E PUBLICAÇÃO DO N8N
 # ==============================================================================
 
-def setup_n8n_workflow():
-    """Garante que o workflow está importado e ativo no n8n."""
-    log_info("Garantindo publicação e ativação do Workflow no n8n...")
-    
-    # Executar script interno no n8n para certificar publicação
-    js_activate = """
-    const sqlite3 = require('/usr/local/lib/node_modules/n8n/node_modules/.pnpm/sqlite3@5.1.7_bluebird@3.7.2_supports-color@8.1.1/node_modules/sqlite3');
+def get_n8n_workflow_info():
+    """Consulta de forma resiliente o ID e estado ativo do workflow no banco SQLite do n8n."""
+    js_query = """
+    const fs = require('fs');
+    const pnpmDir = '/usr/local/lib/node_modules/n8n/node_modules/.pnpm';
+    const pkg = fs.readdirSync(pnpmDir).find(d => d.startsWith('sqlite3@'));
+    if (!pkg) { console.log('NO_SQLITE'); process.exit(0); }
+    const sqlite3 = require(`${pnpmDir}/${pkg}/node_modules/sqlite3`);
     const db = new sqlite3.Database('/home/node/.n8n/database.sqlite');
-    
     db.all("SELECT id, name, active FROM workflow_entity", [], (err, rows) => {
-      if (err) { console.error(err); process.exit(1); }
-      if (!rows || rows.length === 0) {
+      if (err || !rows || rows.length === 0) {
         console.log("NO_WORKFLOW");
         process.exit(0);
       }
       const wf = rows[0];
       console.log(`WORKFLOW_FOUND:${wf.id}:${wf.active}`);
+      process.exit(0);
     });
     """
-    cmd = ["docker", "exec", "n8n", "node", "-e", js_activate]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(["docker", "exec", "n8n", "node", "-e", js_query], capture_output=True, text=True)
     out = res.stdout.strip()
-    
-    if "WORKFLOW_FOUND" in out:
+    if "WORKFLOW_FOUND:" in out:
         parts = out.split("WORKFLOW_FOUND:")[1].split(":")
-        wf_id = parts[0]
-        active = parts[1] if len(parts) > 1 else "0"
-        
-        if str(active) != "1":
-            # Publicar via CLI do n8n se não estiver ativo
-            cmd_pub = ["docker", "exec", "n8n", "n8n", "update:workflow", f"--id={wf_id}", "--active=true"]
-            subprocess.run(cmd_pub, capture_output=True)
-            log_success(f"Workflow ID '{wf_id}' ativado no n8n.")
-        else:
-            log_success(f"Workflow ID '{wf_id}' já está ativo e publicado no n8n.")
-    else:
-        # Se não houver workflow, importar via CLI
-        log_info("Importando workflow n8n-workflow-chatbot.json...")
-        cmd_cp = ["docker", "cp", WORKFLOW_FILE, "n8n:/tmp/workflow.json"]
-        subprocess.run(cmd_cp, capture_output=True)
-        cmd_import = ["docker", "exec", "n8n", "n8n", "import:workflow", "--input=/tmp/workflow.json"]
-        subprocess.run(cmd_import, capture_output=True)
-        cmd_pub_all = ["docker", "exec", "n8n", "n8n", "update:workflow", "--all", "--active=true"]
-        subprocess.run(cmd_pub_all, capture_output=True)
-        log_success("Workflow importado e ativado com sucesso!")
+        return parts[0], str(parts[1]) == "1" if len(parts) > 1 else False
+    return None, False
 
-    # Teste rápido do webhook
-    test_probe = """
-    fetch('http://n8n:5678/webhook/whatsapp-webhook', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ probe: true })
-    })
-    .then(r => console.log('WEBHOOK_STATUS:' + r.status))
-    .catch(err => console.log('WEBHOOK_ERROR:' + err.message));
-    """
-    cmd_probe = ["docker", "exec", "evolution-api", "node", "-e", test_probe]
-    res_probe = subprocess.run(cmd_probe, capture_output=True, text=True)
-    if "WEBHOOK_STATUS:200" in res_probe.stdout:
-        log_success("Webhook de produção do n8n verificado e respondendo HTTP 200!")
+
+def setup_n8n_workflow():
+    """Garante que o workflow está importado no n8n, respeitando o estado pausado caso já exista."""
+    log_info("Verificando Workflow do Chatbot no n8n...")
+    wf_id, is_active = get_n8n_workflow_info()
+
+    if wf_id:
+        if is_active:
+            log_success(f"Workflow ID '{wf_id}' está ATIVO e publicado no n8n.")
+            test_probe = """
+            fetch('http://n8n:5678/webhook/whatsapp-webhook', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ probe: true })
+            })
+            .then(r => console.log('WEBHOOK_STATUS:' + r.status))
+            .catch(err => console.log('WEBHOOK_ERROR:' + err.message));
+            """
+            res_probe = subprocess.run(["docker", "exec", "evolution-api", "node", "-e", test_probe], capture_output=True, text=True)
+            if "WEBHOOK_STATUS:200" in res_probe.stdout:
+                log_success("Webhook de produção do n8n verificado e respondendo HTTP 200!")
+        else:
+            log_warn(f"Workflow ID '{wf_id}' encontrado no n8n, porém está PAUSADO/DESATIVADO.")
+            log_info("Use a opção [15] do menu (ou o painel http://localhost:5678) quando desejar ativar o robô.")
     else:
-        log_warn(f"Resposta do webhook: {res_probe.stdout.strip()}")
+        log_info("Importando workflow n8n-workflow-chatbot.json pela primeira vez...")
+        subprocess.run(["docker", "cp", WORKFLOW_FILE, "n8n:/tmp/workflow.json"], capture_output=True)
+        subprocess.run(["docker", "exec", "n8n", "n8n", "import:workflow", "--input=/tmp/workflow.json"], capture_output=True)
+        wf_id, _ = get_n8n_workflow_info()
+        if wf_id:
+            subprocess.run(["docker", "exec", "n8n", "n8n", "publish:workflow", f"--id={wf_id}"], capture_output=True)
+            subprocess.run(["docker", "restart", "n8n"], capture_output=True)
+            log_success(f"Workflow '{wf_id}' importado e publicado com sucesso!")
+        else:
+            log_warn("Workflow copiado, verifique o painel do n8n em http://localhost:5678.")
+
+
+def toggle_n8n_bot():
+    """Permite ativar ou pausar o robô no n8n diretamente pelo painel de controle."""
+    log_header("ATIVAR / PAUSAR ROBÔ NO N8N")
+    wf_id, is_active = get_n8n_workflow_info()
+    if not wf_id:
+        log_error("Nenhum workflow encontrado no n8n. Importe primeiro.")
+        return
+
+    estado_str = f"{Colors.GREEN}ATIVO{Colors.RESET}" if is_active else f"{Colors.YELLOW}PAUSADO / DESATIVADO{Colors.RESET}"
+    print(f"Workflow atual: {Colors.BOLD}{wf_id}{Colors.RESET} | Estado: {estado_str}\n")
+
+    acao = "pausar (desativar)" if is_active else "ativar (publicar)"
+    try:
+        ans = input(f"{Colors.CYAN}Deseja {acao} o robô agora? [s/N]: {Colors.RESET}").strip().lower()
+    except (KeyboardInterrupt, EOFError):
+        return
+
+    if ans != "s":
+        log_info("Operação cancelada.")
+        return
+
+    cmd_cli = "unpublish:workflow" if is_active else "publish:workflow"
+    log_info(f"Executando '{cmd_cli}' e recarregando serviço n8n...")
+    res = subprocess.run(["docker", "exec", "n8n", "n8n", cmd_cli, f"--id={wf_id}"], capture_output=True, text=True)
+    if res.returncode != 0:
+        # Fallback compatibilidade n8n v1
+        flag = "false" if is_active else "true"
+        subprocess.run(["docker", "exec", "n8n", "n8n", "update:workflow", f"--id={wf_id}", f"--active={flag}"], capture_output=True)
+
+    subprocess.run(["docker", "restart", "n8n"], capture_output=True)
+    time.sleep(4)
+    _, new_state = get_n8n_workflow_info()
+    if new_state:
+        log_success("Robô ATIVADO com sucesso no n8n! Já está respondendo mensagens.")
+    else:
+        log_success("Robô PAUSADO com sucesso no n8n! Nenhuma resposta automática será enviada.")
 
 
 # ==============================================================================
@@ -588,50 +626,55 @@ def manage_customer_credentials():
     """Permite ao atendente cadastrar ou editar login, senha e servidor de um cliente no CRM."""
     log_header("GERENCIAMENTO DE CREDENCIAIS (LOGIN / SENHA DO APP)")
     try:
-        phone = input(f"{Colors.CYAN}Digite o telefone do cliente (ex: 5521988887777): {Colors.RESET}").strip()
+        raw_phone = input(f"{Colors.CYAN}Digite o telefone do cliente (ex: 5521988887777): {Colors.RESET}").strip()
     except (KeyboardInterrupt, EOFError):
         return
-        
-    if not phone:
+
+    if not raw_phone:
         log_warn("Telefone não informado.")
         return
-        
-    # Verificar se cliente existe
+
+    phone = raw_phone if raw_phone.endswith("@lid") else re.sub(r"\D", "", raw_phone)
+    if not phone or not re.match(r"^[0-9]+(@lid)?$", phone):
+        log_error("Formato de telefone inválido. Use apenas números (DDI+DDD+Número).")
+        return
+
+    safe_phone = phone.replace("'", "''")
     cmd_chk = [
-        "docker", "exec", "chatbot-postgres", "psql", "-U", "evolution", "-d", "evolution", "-t", "-c",
-        f"SELECT nome, plano_atual, login_app, senha_app, servidor_dns FROM crm_clientes WHERE telefone = '{phone}';"
+        "docker", "exec", "chatbot-postgres", "psql", "-U", "evolution", "-d", "evolution", "-t", "-A", "-F", "|", "-c",
+        f"SELECT COALESCE(nome, 'Cliente'), COALESCE(plano_atual, '-'), COALESCE(login_app, ''), COALESCE(senha_app, ''), COALESCE(servidor_dns, '') FROM crm_clientes WHERE telefone = '{safe_phone}';"
     ]
     res_chk = subprocess.run(cmd_chk, capture_output=True, text=True)
     out_chk = res_chk.stdout.strip()
-    
+
     if not out_chk:
         log_warn(f"Cliente com telefone '{phone}' não encontrado no CRM. O cliente precisa enviar uma mensagem ao bot primeiro.")
         return
-        
+
     parts = [p.strip() for p in out_chk.split("|")]
     nome = parts[0] if len(parts) > 0 else "Cliente"
     plano = parts[1] if len(parts) > 1 else "-"
     cur_login = parts[2] if len(parts) > 2 else ""
     cur_senha = parts[3] if len(parts) > 3 else ""
     cur_dns = parts[4] if len(parts) > 4 else ""
-    
+
     print(f"\n{Colors.BOLD}Cliente:{Colors.RESET} {nome} | {Colors.BOLD}Plano:{Colors.RESET} {plano}")
     print(f"Login atual: '{cur_login}' | Senha atual: '{cur_senha}' | Servidor atual: '{cur_dns}'\n")
-    
+
     try:
         new_login = input(f"{Colors.CYAN}Novo Usuário/Login [{cur_login}]: {Colors.RESET}").strip() or cur_login
         new_senha = input(f"{Colors.CYAN}Nova Senha [{cur_senha}]: {Colors.RESET}").strip() or cur_senha
         new_dns = input(f"{Colors.CYAN}Novo Servidor/DNS [{cur_dns or 'http://app.imporplay.tv'}]: {Colors.RESET}").strip() or cur_dns or 'http://app.imporplay.tv'
     except (KeyboardInterrupt, EOFError):
         return
-        
+
     sql_up = f"""
     UPDATE crm_clientes SET
       login_app = '{new_login.replace("'", "''")}',
       senha_app = '{new_senha.replace("'", "''")}',
       servidor_dns = '{new_dns.replace("'", "''")}',
       updated_at = NOW()
-    WHERE telefone = '{phone}';
+    WHERE telefone = '{safe_phone}';
     """
     res_up = subprocess.run(
         ["docker", "exec", "chatbot-postgres", "psql", "-U", "evolution", "-d", "evolution", "-c", sql_up],
@@ -645,20 +688,36 @@ def manage_customer_credentials():
 
 
 def trigger_billing_scheduler():
-    """Dispara a régua de cobrança manualmente via webhook do n8n."""
+    """Dispara a régua de cobrança manualmente via webhook do n8n (com fallback via Docker)."""
     log_header("DISPARO MANUAL DA RÉGUA DE COBRANÇA")
     log_info("Enviando comando para o n8n avaliar clientes a vencer em 3 dias, hoje ou vencidos...")
     try:
-        url = "http://localhost:5678/webhook/executar-cobranca"
+        url = "http://127.0.0.1:5678/webhook/executar-cobranca"
         req = urllib.request.Request(url, method="POST", data=b"{}")
         req.add_header("Content-Type", "application/json")
-        with urllib.request.urlopen(req, timeout=10) as response:
-            status = response.getcode()
-            if status == 200:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=5) as response:
+            if response.getcode() == 200:
                 log_success("Régua de cobrança executada com sucesso pelo n8n!")
                 log_info("Os clientes elegíveis receberam avisos no WhatsApp e foram registrados no CRM.")
-            else:
-                log_warn(f"O webhook retornou status HTTP {status}.")
+                return
+    except Exception:
+        pass
+
+    try:
+        cmd = [
+            "docker", "exec", "n8n",
+            "wget", "-qO-", "--post-data={}", "--header=Content-Type: application/json",
+            "http://localhost:5678/webhook/executar-cobranca"
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        if res.returncode == 0:
+            log_success("Régua de cobrança executada com sucesso no n8n via Docker!")
+            log_info("Os clientes elegíveis receberam avisos no WhatsApp e foram registrados no CRM.")
+        elif "404" in res.stderr:
+            log_warn("O workflow está PAUSADO/DESATIVADO no n8n. Ative o robô na opção [15] para disparar cobranças.")
+        else:
+            log_error(f"Falha ao acionar régua de cobrança: {res.stderr.strip()}")
     except Exception as e:
         log_error(f"Falha ao acionar régua de cobrança: {e}")
 
@@ -724,11 +783,12 @@ def interactive_menu(api_key):
         print(f" {Colors.BOLD}[12]{Colors.RESET} 🔔 Disparar Régua de Cobrança Manualmente (Vencimentos)")
         print(f" {Colors.BOLD}[13]{Colors.RESET} 🛠️  Diagnosticar e Corrigir Chatwoot (Timeout & Rota Anti-Falha)")
         print(f" {Colors.BOLD}[14]{Colors.RESET} 📈 Abrir Dashboard de Métricas e CRM Web (Porta 8085)")
+        print(f" {Colors.BOLD}[15]{Colors.RESET} 🤖 Ativar / Pausar Robô Automático no n8n")
         print(f" {Colors.BOLD}[0]{Colors.RESET}  🚪 Sair (os containers continuarão rodando em background)")
         print(f"{'-' * 65}")
         
         try:
-            choice = input(f"{Colors.CYAN}Escolha uma opção [0-14]: {Colors.RESET}").strip()
+            choice = input(f"{Colors.CYAN}Escolha uma opção [0-15]: {Colors.RESET}").strip()
         except (KeyboardInterrupt, EOFError):
             print("\nEncerrando painel.")
             break
@@ -805,6 +865,10 @@ def interactive_menu(api_key):
             log_info(f"Abrindo Dashboard de Métricas em {DASHBOARD_LOCAL_URL}...")
             webbrowser.open(DASHBOARD_LOCAL_URL)
             log_success("Dashboard aberto com sucesso no navegador!")
+            input(f"\n{Colors.DIM}Pressione ENTER para voltar ao menu...{Colors.RESET}")
+
+        elif choice == "15":
+            toggle_n8n_bot()
             input(f"\n{Colors.DIM}Pressione ENTER para voltar ao menu...{Colors.RESET}")
 
         elif choice == "0":
