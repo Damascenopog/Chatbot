@@ -1,4 +1,6 @@
-# Chatbot WhatsApp IMPORPLAY + CRM Integrado & Dashboard BI
+# Vapt — Chatbot WhatsApp + CRM Integrado & Dashboard BI
+
+> **Nome do Chatbot:** **Vapt** — Veja a apresentação comercial em [`Apresentacao-Vapt-Chatbot.pdf`](./Apresentacao-Vapt-Chatbot.pdf).
 
 Plataforma completa de atendimento automatizado, captação de leads, fechamento de planos, gestão de assinantes (CRM), auto-consulta de credenciais, régua de cobrança proativa, atendimento humano multi-agente e Business Intelligence (BI) para WhatsApp — construída com **Evolution API v2 (Baileys)**, **n8n**, **PostgreSQL**, **Redis**, **Chatwoot** e **Python**.
 
